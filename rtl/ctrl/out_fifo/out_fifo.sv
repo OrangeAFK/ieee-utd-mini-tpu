@@ -80,12 +80,12 @@ module out_fifo #(
                       (count > CW'(m_axis_tvalid));
 
   // Synchronous RAM read; the output register is the fall-through head.
-  // Do not reset memory or its data output register, preserving block RAM inference.
+  // Keep rst out of this block entirely, even as an enable: gated by rst, Vivado builds
+  // the memory from LUTs instead of a RAMB36E1. A write or fetch during reset is harmless,
+  // because the pointers, count and tvalid are reset below.
   always_ff @(posedge clk) begin
-    if (!rst) begin
-      if (push_word) mem[wr_ptr] <= {ep_last, ep_word};
-      if (fetch_word) {m_axis_tlast, m_axis_tdata} <= mem[rd_ptr];
-    end
+    if (push_word) mem[wr_ptr] <= {ep_last, ep_word};
+    if (fetch_word) {m_axis_tlast, m_axis_tdata} <= mem[rd_ptr];
   end
 
   always_ff @(posedge clk) begin
