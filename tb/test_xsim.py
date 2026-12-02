@@ -26,7 +26,13 @@ def invoke(tool, args, label):
     executable = shutil.which(tool)
     if not executable:
         raise FileNotFoundError(f"{tool} is unavailable; use the team's Vivado command prompt")
-    result = subprocess.run([executable, *args], cwd=WORK, capture_output=True,
+    cmd = [executable, *args]
+    if sys.platform == "win32":
+        # Vivado's .bat launchers split arguments at '=', so seed=1 or W=8 arrive as two
+        # arguments; quoting keeps them whole.
+        cmd = subprocess.list2cmdline([executable]) + " " + " ".join(
+            f'"{a}"' if "=" in a else subprocess.list2cmdline([a]) for a in args)
+    result = subprocess.run(cmd, cwd=WORK, capture_output=True,
                             text=True, timeout=600)
     (WORK / f"{label}.log").write_text(result.stdout + result.stderr, encoding="utf-8")
     return result

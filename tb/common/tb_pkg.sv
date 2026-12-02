@@ -58,7 +58,8 @@ package tb_pkg;
     if (!seeded) begin
       if ($value$plusargs("seed=%d", seed_value)) begin end
       seed_arg = seed_value;
-      void'($urandom(seed_arg));
+      // Assigned rather than void-cast: the Vivado simulator rejects void'($urandom(n)).
+      seed_arg = $urandom(seed_arg);
       $display("seed = %0d", seed_value);
       seeded = 1;
     end
@@ -77,8 +78,9 @@ package tb_pkg;
   endfunction
 
   task automatic load_hex(input string path, output vec_t vals[$]);
-    int fd, line_no, scanned;
-    string line, token, extra;
+    int fd, line_no, scanned, nonspace;
+    string line, token;
+    byte c;
     vec_t value;
     vals.delete();
     fd = $fopen(path, "r");
@@ -86,9 +88,17 @@ package tb_pkg;
     line_no = 0;
     while ($fgets(line, fd) != 0) begin
       line_no++;
-      scanned = $sscanf(line, "%s %s", token, extra);
+      scanned = $sscanf(line, "%s", token);
       if (scanned < 1) continue;
-      if (scanned != 1 || token.len() > VW/4) begin
+      // One value per line: any non-space character outside the token is an extra token.
+      // Counted by hand because the Vivado simulator crashes on a "%s %s" scan with no
+      // second token, and on `inside` applied to a string character.
+      nonspace = 0;
+      for (int i = 0; i < line.len(); i++) begin
+        c = line[i];
+        if (c != 8'h20 && c != 8'h09 && c != 8'h0A && c != 8'h0D) nonspace++;
+      end
+      if (nonspace != token.len() || token.len() > VW/4) begin
         $fclose(fd);
         $fatal(1, "load_hex: invalid line %s:%0d", path, line_no);
       end
