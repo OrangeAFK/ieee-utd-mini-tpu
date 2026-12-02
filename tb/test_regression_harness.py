@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import test_shared
 from test_shared import negative_ok, positive_ok
+from test_xsim import xsim_rejected
 
 
 class VerdictTests(unittest.TestCase):
@@ -23,6 +24,13 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(negative_ok(self.result(1, stderr="bad BRESP 10"), "bad BRESP"))
         self.assertFalse(negative_ok(self.result(stdout="bad BRESP"), "bad BRESP"))
         self.assertFalse(negative_ok(self.result(1, stderr="watchdog"), "bad BRESP"))
+
+    def test_xsim_rejection_requires_fatal_line_with_diagnostic(self):
+        self.assertTrue(xsim_rejected(self.result(stdout="Fatal: chk rule 1 at 35000\n"), "rule 1"))
+        self.assertFalse(xsim_rejected(
+            self.result(stdout="rule 1\nFatal: expected rejection did not occur\n"), "rule 1"))
+        self.assertFalse(xsim_rejected(self.result(stdout="FATAL_ERROR: kernel rule 1\n"), "rule 1"))
+        self.assertFalse(xsim_rejected(self.result(stdout="rule 1\nPASS\n"), "rule 1"))
 
     def test_excluded_binary_is_not_executed_and_suite_stays_incomplete(self):
         with patch.object(test_shared, "TAGS", ["blocked"]), \

@@ -115,20 +115,23 @@ module axil_master #(
   endtask
   task automatic write(input logic [AW-1:0] addr, input logic [31:0] data);
     int mode, aw_delay, w_delay;
-    if (busy || rst) $fatal(1,"axil_master: overlapping call or reset");
+    // rst is checked by tick() at each clock edge. Sampling it here would race a bench that
+    // releases rst and calls in the same timestep: the port updates a delta later in xsim.
+    if (busy) $fatal(1,"axil_master: overlapping call");
     busy = 1;
-    mode = order_mode == 0 ? int'($urandom_range(1,3)) : order_mode;
-    aw_delay = int'($urandom_range(0,max_delay));
+    // No int'() around $urandom_range in this file: it crashes the Vivado 2025.1 elaborator.
+    mode = order_mode == 0 ? $urandom_range(1,3) : order_mode;
+    aw_delay = $urandom_range(0,max_delay);
     w_delay = aw_delay;
-    if (mode == 1) w_delay += 1 + int'($urandom_range(0,max_delay));
-    if (mode == 2) aw_delay += 1 + int'($urandom_range(0,max_delay));
+    if (mode == 1) w_delay += 1 + $urandom_range(0,max_delay);
+    if (mode == 2) aw_delay += 1 + $urandom_range(0,max_delay);
     // Order the offers, never wait for one handshake before offering the other.
     // A legal slave may wait for both VALIDs before asserting either READY.
     fork
       send_aw(addr, aw_delay);
       send_w(data, w_delay);
     join
-    repeat (int'($urandom_range(0,max_delay))) tick();
+    repeat ($urandom_range(0,max_delay)) tick();
     @(negedge clk); m_axi_bready = 1;
     do tick(); while (!m_axi_bvalid);
     if (m_axi_bresp !== 0) $fatal(1,"axil_master: bad BRESP %b",m_axi_bresp);
@@ -136,13 +139,13 @@ module axil_master #(
     busy = 0;
   endtask
   task automatic read(input logic [AW-1:0] addr, output logic [31:0] data);
-    if (busy || rst) $fatal(1,"axil_master: overlapping call or reset");
+    if (busy) $fatal(1,"axil_master: overlapping call");
     busy = 1;
-    repeat (int'($urandom_range(0,max_delay))) tick();
+    repeat ($urandom_range(0,max_delay)) tick();
     @(negedge clk); m_axi_araddr = addr; m_axi_arvalid = 1;
     do tick(); while (!m_axi_arready);
     @(negedge clk); m_axi_arvalid = 0;
-    repeat (int'($urandom_range(0,max_delay))) tick();
+    repeat ($urandom_range(0,max_delay)) tick();
     @(negedge clk); m_axi_rready = 1;
     do tick(); while (!m_axi_rvalid);
     if (m_axi_rresp !== 0 || $isunknown(m_axi_rdata))

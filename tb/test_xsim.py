@@ -2,13 +2,14 @@
 
 Use a Vivado command prompt, then: python tb/test_xsim.py
 All compiler products and logs stay under build/xsim/. Requires xvlog/xelab/xsim.
+To replay one seed by hand, pass it twice: xsim <snapshot> -R -sv_seed N -testplusarg seed=N
 """
 import shutil
 import subprocess
 import sys
 
 from run import ROOT, common_files, rtl_files
-from test_shared import BENCHES, CASES, negative_ok, positive_ok
+from test_shared import BENCHES, CASES, positive_ok
 
 WORK = ROOT / "build" / "xsim"
 FOUR_STATE_CASES = [
@@ -38,6 +39,12 @@ def invoke(tool, args, label):
     return result
 
 
+def xsim_rejected(result, diagnostic):
+    """xsim exits 0 after $fatal, so a rejection is its "Fatal:" line naming the diagnostic."""
+    return any(line.startswith("Fatal:") and diagnostic in line
+               for line in (result.stdout + result.stderr).splitlines())
+
+
 def main():
     (WORK / "build").mkdir(parents=True, exist_ok=True)
     benches = ["tb/tests/tb_shared.sv", "tb/tests/tb_axil_master.sv",
@@ -59,7 +66,10 @@ def main():
             print(result.stdout + result.stderr)
             return 1
         for seed in (1, 7, 29):
-            result = invoke("xsim", [snapshot, "-R", "-testplusarg", f"seed={seed}"],
+            # +seed alone reseeds only the thread that calls get_seed; -sv_seed seeds every
+            # process, so the axis_src and axis_sink stalls change with the seed too.
+            result = invoke("xsim", [snapshot, "-R", "-sv_seed", str(seed),
+                                     "-testplusarg", f"seed={seed}"],
                             f"{snapshot}_seed{seed}")
             print(result.stdout + result.stderr)
             if not positive_ok(result):
@@ -67,7 +77,7 @@ def main():
     for bench, arg, case, diagnostic in CASES + FOUR_STATE_CASES:
         result = invoke("xsim", [bench, "-R", "-testplusarg", f"{arg}={case}"],
                         f"{bench}_{case}")
-        if not negative_ok(result, diagnostic):
+        if not xsim_rejected(result, diagnostic):
             print(result.stdout + result.stderr)
             print(f"FAIL expected rejection: {bench}/{case}")
             return 1
