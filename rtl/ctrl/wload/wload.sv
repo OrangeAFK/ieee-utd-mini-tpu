@@ -84,5 +84,107 @@ module wload #(
   output logic [7:0][15:0] cur_m0,
   output logic [7:0][5:0]  cur_sh
 );
+ 
+  typedef enum logic [1:0] {
+    L_IDLE,
+    L_PARAM,
+    L_WGT,
+    L_HOLD
+  } state_t;
+ 
+  state_t      state;
+  logic [10:0] cnt;
+  logic [15:0] blocks_left;
+ 
+  (* ram_style = "registers" *) logic [31:0] bias_r [2][8];
+  (* ram_style = "registers" *) logic [15:0] m0_r   [2][8];
+  (* ram_style = "registers" *) logic [5:0]  sh_r   [2][8];
+ 
+  assign s_ready = (state == L_PARAM) || (state == L_WGT);
+ 
+  wire accept = s_valid && s_ready;
+ 
+  assign wb_we    = accept && (state == L_WGT);
+  assign wb_waddr = cnt[AW-1:0];
+  assign wb_wdata = s_data;
+ 
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      state       <= L_IDLE;
+      cnt         <= '0;
+      blocks_left <= '0;
+      active      <= 1'b0;
+      nxt_valid   <= 1'b0;
+    end else begin
+      case (state)
+ 
+        L_IDLE: begin
+          if (start) begin
+            blocks_left <= n_tiles;
+            cnt         <= '0;
+            state       <= L_PARAM;
+          end
+        end
+ 
+        L_PARAM: begin
+          if (accept) begin
+            if (cnt == 11'd7) begin
+              cnt   <= '0;
+              state <= L_WGT;
+            end else begin
+              cnt <= cnt + 11'd1;
+            end
+          end
+        end
+ 
+        L_WGT: begin
+          if (accept) begin
+            if (cnt == k - 11'd1) begin
+              cnt         <= '0;
+              nxt_valid   <= 1'b1;
+              blocks_left <= blocks_left - 16'd1;
+              state       <= L_HOLD;
+            end else begin
+              cnt <= cnt + 11'd1;
+            end
+          end
+        end
+ 
+        L_HOLD: begin
+          if (swap && nxt_valid) begin
+            active    <= ~active;
+            nxt_valid <= 1'b0;
+            state     <= (blocks_left != 16'd0) ? L_PARAM : L_IDLE;
+          end
+        end
+ 
+        default: state <= L_IDLE;
+ 
+      endcase
+    end
+  end
+ 
+  wire wr_set = ~active;
+ 
+  always_ff @(posedge clk) begin
+    if (state == L_PARAM && accept) begin
+      bias_r[wr_set][cnt[2:0]] <= s_data[31:0];
+      m0_r  [wr_set][cnt[2:0]] <= s_data[47:32];
+      sh_r  [wr_set][cnt[2:0]] <= s_data[53:48];
+    end
+  end
+ 
+  always_comb begin
+    for (int c = 0; c < 8; c++) begin
+      cur_bias[c] = bias_r[active][c];
+      cur_m0[c]   = m0_r  [active][c];
+      cur_sh[c]   = sh_r  [active][c];
+      nxt_bias[c] = bias_r[~active][c];
+    end
+  end
+ 
+
+
+
 
 endmodule
