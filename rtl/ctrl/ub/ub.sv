@@ -50,4 +50,4 @@ module ub #(
   output logic [63:0]   rd_data
 );
 
-
+endmodule
