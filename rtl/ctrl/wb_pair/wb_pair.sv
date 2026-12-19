@@ -51,4 +51,29 @@ module wb_pair #(
   output logic [63:0]   rdata
 );
 
+  localparam depth = 1 << AW;
+  logic [63:0] mem_0 [0:depth-1];
+  logic [63:0] mem_1 [0:depth-1];
+
+  always_ff @( posedge clk) begin
+    if(we)begin
+      if(active)
+        mem_0[waddr] <= wdata; 
+      else
+        mem_1[waddr] <= wdata;
+    end
+  end
+
+  logic [63:0] rd0,rd1,rd0_temp,rd1_temp;
+
+  always_ff @( posedge clk) begin
+      rd1_temp <= mem_1[raddr];
+      rd1 <= rd1_temp;
+
+      rd0_temp <= mem_0[raddr];
+      rd0 <= rd0_temp;
+  end
+
+assign rdata = active ? rd1 : rd0;
+
 endmodule
